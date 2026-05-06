@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TokenRace — Coding Plan 测速</title>
+<style>
+  :root {
+    --bg: #0d1117; --surface: #161b22; --border: #30363d;
+    --text: #e6edf3; --text2: #8b949e; --accent: #58a6ff;
+    --green: #3fb950; --red: #f85149; --yellow: #d29922; --purple: #bc8cff;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+  .container { max-width: 960px; margin: 0 auto; padding: 24px 16px; }
+
+  h1 { font-size: 24px; margin-bottom: 4px; }
+  h1 span { color: var(--accent); }
+  .subtitle { color: var(--text2); font-size: 14px; margin-bottom: 24px; }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .card-title { font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+
+  label { font-size: 13px; color: var(--text2); display: block; margin-bottom: 4px; }
+  input[type="text"], input[type="password"], input[type="number"], textarea, select {
+    width: 100%; padding: 8px 10px; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 6px; color: var(--text); font-size: 13px; outline: none;
+  }
+  input:focus, textarea:focus { border-color: var(--accent); }
+  textarea { resize: vertical; min-height: 60px; font-family: inherit; }
+
+  .row { display: flex; gap: 12px; }
+  .row > * { flex: 1; }
+  .field { margin-bottom: 10px; }
+
+  .btn {
+    padding: 7px 14px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); font-size: 13px; cursor: pointer;
+    transition: all .15s;
+  }
+  .btn:hover { border-color: var(--text2); }
+  .btn-primary { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; }
+  .btn-primary:hover { opacity: .85; }
+  .btn-danger { color: var(--red); border-color: var(--red); }
+  .btn-danger:hover { background: var(--red); color: #fff; }
+  .btn-sm { padding: 4px 10px; font-size: 12px; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+
+  .dropdown { position: relative; }
+  .dropdown-menu {
+    display: none; position: absolute; top: 100%; left: 0; margin-top: 4px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+    min-width: 200px; z-index: 10; box-shadow: 0 4px 12px rgba(0,0,0,.4);
+  }
+  .dropdown-menu.open { display: block; }
+  .dropdown-item {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 12px; cursor: pointer; font-size: 13px; color: var(--text);
+  }
+  .dropdown-item:hover { background: var(--border); }
+  .dropdown-item:first-child { border-radius: 6px 6px 0 0; }
+  .dropdown-item:last-child { border-radius: 0 0 6px 6px; }
+  .dropdown-item .added { color: var(--green); font-size: 11px; }
+
+  .provider-card { position: relative; }
+  .provider-header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .model-check { width: 14px; height: 14px; accent-color: var(--accent); cursor: pointer; flex-shrink: 0; }
+  .provider-header input { flex: 1; font-weight: 600; font-size: 15px; background: transparent; border: none; color: var(--text); outline: none; }
+  .provider-header input:focus { border-bottom: 1px solid var(--accent); }
+  .remove-provider { position: absolute; top: 12px; right: 12px; }
+
+  .models-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .model-tag {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 4px 10px; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 20px; font-size: 12px;
+  }
+  .model-tag .remove-model { cursor: pointer; color: var(--text2); font-size: 14px; line-height: 1; }
+  .model-tag .remove-model:hover { color: var(--red); }
+  .add-model-row { display: flex; gap: 6px; }
+  .add-model-row input { flex: 1; }
+
+  .actions { display: flex; gap: 10px; margin-bottom: 16px; }
+
+  /* Progress */
+  .progress-list { display: flex; flex-direction: column; gap: 6px; }
+  .progress-item {
+    display: flex; align-items: center; gap: 10px; padding: 8px 12px;
+    background: var(--bg); border-radius: 6px; font-size: 13px;
+  }
+  .progress-item .name { min-width: 180px; font-weight: 500; }
+  .progress-item .bar-wrap { flex: 1; height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
+  .progress-item .bar { height: 100%; background: var(--accent); border-radius: 3px; transition: width .3s; }
+  .progress-item .bar.done { background: var(--green); }
+  .progress-item .bar.error { background: var(--red); }
+  .progress-item .status { min-width: 60px; text-align: right; font-size: 12px; color: var(--text2); }
+
+  /* Results table */
+  .results-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .results-table th {
+    text-align: left; padding: 8px 10px; border-bottom: 2px solid var(--border);
+    color: var(--text2); font-weight: 600; cursor: pointer; user-select: none;
+  }
+  .results-table th:hover { color: var(--text); }
+  .results-table th .sort-arrow { font-size: 10px; margin-left: 4px; }
+  .results-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  .results-table tr:hover td { background: rgba(88,166,255,.05); }
+  .result-ttfb { color: var(--green); font-weight: 600; }
+  .result-tps { color: var(--accent); font-weight: 600; }
+  .result-error { color: var(--red); }
+
+  .export-row { display: flex; gap: 8px; margin-top: 12px; }
+
+  .empty { color: var(--text2); font-size: 13px; text-align: center; padding: 20px; }
+
+  /* Config presets */
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .preset-tag { font-size: 12px; padding: 3px 10px; border-radius: 20px; cursor: pointer; }
+  .preset-tag:hover { background: var(--accent); color: #000; }
+
+  .cors-hint { font-size: 12px; color: var(--yellow); margin-top: 4px; }
+
+  .avg-row td { font-weight: 700; background: rgba(88,166,255,.08); }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Token<span>Race</span></h1>
+  <p class="subtitle">Coding Plan 测速 — 多提供商并行，同提供商串行 &nbsp;<a href="https://github.com/guoraymon/TokenRace" target="_blank" style="color:var(--text2);font-size:12px">GitHub</a></p>
+
+  <!-- Settings -->
+  <div class="card">
+    <div class="card-title">⚙️ 测试设置</div>
+    <div class="field">
+      <label>Prompt</label>
+      <textarea id="prompt">用 Python 写一个函数，输入用户列表（包含姓名、年龄、分数），返回按分数降序排列的前 10 名，分数相同时按年龄升序。</textarea>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label>Max Tokens</label>
+        <input type="number" id="maxTokens" value="512" min="1" max="4096">
+      </div>
+      <div class="field">
+        <label>测试轮数 (取平均)</label>
+        <input type="number" id="rounds" value="1" min="1" max="10">
+      </div>
+    </div>
+  </div>
+
+  <!-- Providers -->
+  <div id="providers"></div>
+
+  <div style="display:flex; gap:8px; margin-bottom:16px;">
+    <button class="btn" onclick="addProvider()">+ 添加提供商</button>
+    <div class="dropdown" id="presetDropdown">
+      <button class="btn" onclick="togglePresetMenu()">📋 预设模板 ▾</button>
+      <div class="dropdown-menu" id="presetMenu"></div>
+    </div>
+  </div>
+
+  <!-- Actions -->
+  <div class="actions">
+    <button class="btn btn-primary" id="btnStart" onclick="startTest()">▶ 开始测速</button>
+    <button class="btn btn-danger" id="btnStop" onclick="stopTest()" disabled>⏹ 停止</button>
+  </div>
+
+  <!-- Progress -->
+  <div class="card" id="progressCard" style="display:none">
+    <div class="card-title">⏳ 测试进度</div>
+    <div class="progress-list" id="progressList"></div>
+  </div>
+
+  <!-- Results -->
+  <div class="card" id="resultsCard" style="display:none">
+    <div class="card-title">📊 测试结果</div>
+    <div style="overflow-x:auto">
+      <table class="results-table" id="resultsTable">
+        <thead>
+          <tr>
+            <th onclick="sortResults('provider')">提供商 <span class="sort-arrow"></span></th>
+            <th onclick="sortResults('model')">模型 <span class="sort-arrow"></span></th>
+            <th onclick="sortResults('ttfb')" title="Time To First Byte，首字节响应时间">TTFB (s) <span class="sort-arrow"></span></th>
+            <th onclick="sortResults('tps')" title="Tokens Per Second，每秒生成的 Token 数">TPS <span class="sort-arrow"></span></th>
+            <th onclick="sortResults('totalMs')">总耗时 (s) <span class="sort-arrow"></span></th>
+            <th onclick="sortResults('tokens')" title="模型输出的 Token 总数">Tokens <span class="sort-arrow"></span></th>
+            <th>输出预览</th>
+          </tr>
+        </thead>
+        <tbody id="resultsBody"></tbody>
+      </table>
+    </div>
+    <div class="export-row">
+      <button class="btn btn-sm" onclick="exportResults('json')">导出 JSON</button>
+      <button class="btn btn-sm" onclick="exportResults('csv')">导出 CSV</button>
+      <button class="btn btn-sm" onclick="exportResults('md')">导出 Markdown</button>
+    </div>
+  </div>
+</div>
+
+<script src="presets.js"></script>
+<script>
+// ==================== State ====================
+let providers = [];
+let results = [];
+let abortController = null;
+let sortKey = 'ttfb', sortAsc = true;
+
+// ==================== Persistence ====================
+function save() {
+  const data = providers.map(p => ({ ...p }));
+  localStorage.setItem('tokenrace_providers', JSON.stringify(data));
+  localStorage.setItem('tokenrace_prompt', document.getElementById('prompt').value);
+  localStorage.setItem('tokenrace_maxTokens', document.getElementById('maxTokens').value);
+  localStorage.setItem('tokenrace_rounds', document.getElementById('rounds').value);
+}
+
+function load() {
+  try {
+    const data = JSON.parse(localStorage.getItem('tokenrace_providers'));
+    if (data && Array.isArray(data)) providers = data;
+  } catch {}
+  const prompt = localStorage.getItem('tokenrace_prompt');
+  if (prompt) document.getElementById('prompt').value = prompt;
+  const mt = localStorage.getItem('tokenrace_maxTokens');
+  if (mt) document.getElementById('maxTokens').value = mt;
+  const r = localStorage.getItem('tokenrace_rounds');
+  if (r) document.getElementById('rounds').value = r;
+}
+
+// ==================== UI Rendering ====================
+function render() {
+  const el = document.getElementById('providers');
+  if (providers.length === 0) {
+    el.innerHTML = '<div class="empty">还没有配置提供商，点击「添加提供商」或「预设模板」开始</div>';
+    return;
+  }
+  el.innerHTML = providers.map((p, pi) => `
+    <div class="card provider-card">
+      <div class="provider-header">
+        <input value="${esc(p.name)}" onchange="renameProvider(${pi}, this.value)" placeholder="提供商名称">
+      </div>
+      <button class="btn btn-sm btn-danger remove-provider" onclick="removeProvider(${pi})">✕</button>
+      <div class="field">
+        <label>Base URL</label>
+        <input type="text" value="${esc(p.baseUrl)}" onchange="updateProvider(${pi}, 'baseUrl', this.value)" placeholder="https://api.example.com/v1">
+      </div>
+      <div class="row">
+        <div class="field">
+          <label>API Key</label>
+          <input type="password" value="${esc(p.apiKey || '')}" onchange="updateProvider(${pi}, 'apiKey', this.value)" placeholder="sk-...">
+        </div>
+        <div class="field">
+          <label>代理 / CORS Proxy (可选)</label>
+          <input type="text" value="${esc(p.proxy || '')}" onchange="updateProvider(${pi}, 'proxy', this.value)" placeholder="https://your-proxy.workers.dev">
+        </div>
+      </div>
+      <div class="cors-hint">⚠️ 浏览器直接调用可能遇到跨域问题，可填写代理地址或使用支持 CORS 的提供商</div>
+      <label style="margin:10px 0 6px">模型列表</label>
+      <div class="models-list">
+        ${(p.models || []).map((m, mi) => {
+          const name = typeof m === 'string' ? m : m.name;
+          const checked = typeof m === 'string' ? true : m.selected !== false;
+          return `<span class="model-tag">
+            <input type="checkbox" class="model-check" ${checked ? 'checked' : ''} onchange="toggleModel(${pi}, ${mi}, this.checked)">
+            ${esc(name)}
+            <span class="remove-model" onclick="removeModel(${pi}, ${mi})">&times;</span>
+          </span>`;
+        }).join('')}
+      </div>
+      <div class="add-model-row">
+        <input type="text" id="newModel_${pi}" placeholder="模型名称，回车添加" onkeydown="if(event.key==='Enter')addModel(${pi}, this.value)">
+        <button class="btn btn-sm" onclick="addModel(${pi}, document.getElementById('newModel_${pi}').value)">添加</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function esc(s) { return (s || '').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+
+// ==================== Provider CRUD ====================
+function addProvider() {
+  providers.push({ name: 'New Provider', baseUrl: '', apiKey: '', proxy: '', models: [] });
+  save(); render();
+}
+
+function removeProvider(i) {
+  providers.splice(i, 1);
+  save(); render();
+}
+
+function renameProvider(i, name) {
+  providers[i].name = name;
+  save();
+}
+
+function updateProvider(i, key, val) {
+  providers[i][key] = val;
+  save();
+}
+
+function addModel(pi, name) {
+  name = name.trim();
+  if (!name) return;
+  if (!providers[pi].models) providers[pi].models = [];
+  if (providers[pi].models.some(m => (typeof m === 'string' ? m : m.name) === name)) return;
+  providers[pi].models.push({ name, selected: true });
+  save(); render();
+  const input = document.getElementById(`newModel_${pi}`);
+  if (input) input.value = '';
+}
+
+function removeModel(pi, mi) {
+  providers[pi].models.splice(mi, 1);
+  save(); render();
+}
+
+function toggleModel(pi, mi, checked) {
+  const m = providers[pi].models[mi];
+  if (typeof m === 'string') {
+    providers[pi].models[mi] = { name: m, selected: checked };
+  } else {
+    m.selected = checked;
+  }
+  save();
+}
+
+function addPresetProviders() {
+  PRESETS.forEach(pre => {
+    if (!providers.find(p => p.name === pre.name)) {
+      providers.push({ ...pre, models: pre.models.map(m => ({ name: m, selected: true })), apiKey: '', proxy: '' });
+    }
+  });
+  save(); render();
+}
+
+function togglePresetMenu() {
+  const menu = document.getElementById('presetMenu');
+  menu.classList.toggle('open');
+  if (menu.classList.contains('open')) renderPresetMenu();
+}
+
+function renderPresetMenu() {
+  const menu = document.getElementById('presetMenu');
+  menu.innerHTML = PRESETS.map((pre, i) => {
+    const exists = providers.some(p => p.name === pre.name);
+    return `<div class="dropdown-item" onclick="${exists ? '' : `addSinglePreset(${i})`}">
+      <span>${esc(pre.name)}</span>
+      ${exists ? '<span class="added">已添加</span>' : '<span>+</span>'}
+    </div>`;
+  }).join('') + `<div class="dropdown-item" onclick="addPresetProviders(); togglePresetMenu();">
+    <span>全部添加</span><span>+</span>
+  </div>`;
+}
+
+function addSinglePreset(i) {
+  const pre = PRESETS[i];
+  if (!providers.find(p => p.name === pre.name)) {
+    providers.push({ ...pre, models: pre.models.map(m => ({ name: m, selected: true })), apiKey: '', proxy: '' });
+    save(); render();
+  }
+  togglePresetMenu();
+}
+
+document.addEventListener('click', e => {
+  const dd = document.getElementById('presetDropdown');
+  if (dd && !dd.contains(e.target)) {
+    document.getElementById('presetMenu').classList.remove('open');
+  }
+});
+
+// ==================== Speed Test ====================
+async function startTest() {
+  const validProviders = providers.filter(p =>
+    p.baseUrl && p.models && p.models.some(m => (typeof m === 'string' ? true : m.selected !== false))
+  );
+  if (validProviders.length === 0) {
+    alert('请至少勾选一个模型');
+    return;
+  }
+
+  results = [];
+  abortController = new AbortController();
+  document.getElementById('btnStart').disabled = true;
+  document.getElementById('btnStop').disabled = false;
+  document.getElementById('progressCard').style.display = '';
+  document.getElementById('resultsCard').style.display = 'none';
+
+  // Build progress items
+  const items = [];
+  validProviders.forEach(p => {
+    p.models.forEach(m => {
+      const name = typeof m === 'string' ? m : m.name;
+      const selected = typeof m === 'string' ? true : m.selected !== false;
+      if (selected) items.push({ provider: p.name, model: name, status: 'pending' });
+    });
+  });
+  renderProgress(items);
+
+  const rounds = parseInt(document.getElementById('rounds').value) || 1;
+  const prompt = document.getElementById('prompt').value;
+  const maxTokens = parseInt(document.getElementById('maxTokens').value) || 512;
+
+  // Run: providers in parallel, models serial within provider
+  const tasks = validProviders.map(async (p) => {
+    for (const model of p.models) {
+      const modelName = typeof model === 'string' ? model : model.name;
+      const selected = typeof model === 'string' ? true : model.selected !== false;
+      if (!selected) continue;
+      if (abortController.signal.aborted) return;
+      updateProgress(p.name, modelName, 'running', 0);
+      try {
+        const roundResults = [];
+        for (let r = 0; r < rounds; r++) {
+          const res = await testModel(p, modelName, prompt, maxTokens);
+          roundResults.push(res);
+          if (abortController.signal.aborted) return;
+        }
+        // Average results
+        const avg = averageResults(p.name, modelName, roundResults);
+        results.push(avg);
+        updateProgress(p.name, modelName, 'done', 100);
+        renderResults();
+      } catch (e) {
+        if (e.name === 'AbortError') return;
+        results.push({ provider: p.name, model: modelName, error: e.message, ttfb: Infinity, tps: 0, totalMs: 0, tokens: 0, output: '' });
+        updateProgress(p.name, modelName, 'error', 0);
+        renderResults();
+      }
+    }
+  });
+
+  await Promise.all(tasks);
+
+  document.getElementById('btnStart').disabled = false;
+  document.getElementById('btnStop').disabled = true;
+  renderResults();
+}
+
+function stopTest() {
+  if (abortController) abortController.abort();
+  document.getElementById('btnStart').disabled = false;
+  document.getElementById('btnStop').disabled = true;
+}
+
+async function testModel(provider, model, prompt, maxTokens) {
+  const url = (provider.proxy || provider.baseUrl).replace(/\/+$/, '');
+  const endpoint = `${url}/chat/completions`;
+
+  const t0 = performance.now();
+  let firstTokenTime = null;
+  let outputText = '';
+  let tokenCount = 0;
+  let usageTokens = null;
+
+  const resp = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${provider.apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages: [{ role: 'user', content: prompt }],
+      max_tokens: maxTokens,
+      stream: true,
+    }),
+    signal: abortController.signal,
+  });
+
+  if (!resp.ok) {
+    const errText = await resp.text();
+    throw new Error(`HTTP ${resp.status}: ${errText.slice(0, 100)}`);
+  }
+
+  const isStream = resp.headers.get('content-type')?.includes('text/event-stream');
+
+  if (!isStream) {
+    // Non-streaming fallback
+    const json = await resp.json();
+    outputText = json.choices?.[0]?.message?.content || '';
+    usageTokens = json.usage || null;
+    firstTokenTime = performance.now();
+    const tEnd = performance.now();
+    const ttfb = (tEnd - t0) / 1000;
+    const totalMs = tEnd - t0;
+    const tokens = usageTokens?.completion_tokens || estimateTokens(outputText);
+    const tps = tokens > 0 ? tokens / (totalMs / 1000) : 0;
+    return { provider: provider.name, model, ttfb, tps, totalMs, tokens, output: outputText };
+  }
+
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop(); // keep incomplete line
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || !trimmed.startsWith('data: ')) continue;
+      const data = trimmed.slice(6);
+      if (data === '[DONE]') continue;
+
+      try {
+        const json = JSON.parse(data);
+        const delta = json.choices?.[0]?.delta;
+        if (json.usage) usageTokens = json.usage;
+        const content = delta?.content;
+        const reasoning = delta?.reasoning || delta?.reasoning_content;
+        if (content || reasoning) {
+          if (!firstTokenTime) firstTokenTime = performance.now();
+          if (content) outputText += content;
+          if (reasoning) outputText += reasoning;
+          tokenCount++;
+        }
+      } catch {}
+    }
+  }
+
+  const tEnd = performance.now();
+  const ttfb = firstTokenTime ? (firstTokenTime - t0) / 1000 : (tEnd - t0) / 1000;
+  const totalMs = tEnd - t0;
+
+  // Prefer usage.completion_tokens if available
+  const tokens = usageTokens?.completion_tokens || estimateTokens(outputText);
+  const tps = tokens > 0 ? tokens / (totalMs / 1000) : 0;
+
+  return { provider: provider.name, model, ttfb, tps, totalMs, tokens, output: outputText.slice(0, 80) };
+}
+
+function estimateTokens(text) {
+  // Rough estimate: ~4 chars per token for English, ~2 for Chinese
+  if (!text) return 0;
+  const cjk = (text.match(/[一-鿿㐀-䶿]/g) || []).length;
+  const rest = text.length - cjk;
+  return Math.ceil(cjk / 1.5 + rest / 4);
+}
+
+function averageResults(provider, model, roundResults) {
+  const n = roundResults.length;
+  const avg = { provider, model, ttfb: 0, tps: 0, totalMs: 0, tokens: 0, output: '' };
+  roundResults.forEach(r => {
+    avg.ttfb += r.ttfb;
+    avg.tps += r.tps;
+    avg.totalMs += r.totalMs;
+    avg.tokens += r.tokens;
+  });
+  avg.ttfb = +(avg.ttfb / n).toFixed(3);
+  avg.tps = +(avg.tps / n).toFixed(1);
+  avg.totalMs = +(avg.totalMs / n / 1000).toFixed(2);
+  avg.tokens = Math.round(avg.tokens / n);
+  avg.output = roundResults[0].output; // preview from first round
+  return avg;
+}
+
+// ==================== Progress ====================
+function renderProgress(items) {
+  document.getElementById('progressList').innerHTML = items.map(it => `
+    <div class="progress-item" data-key="${it.provider}::${it.model}">
+      <span class="name">${esc(it.provider)} / ${esc(it.model)}</span>
+      <div class="bar-wrap"><div class="bar" style="width:0%"></div></div>
+      <span class="status">等待中</span>
+    </div>
+  `).join('');
+}
+
+function updateProgress(provider, model, status, pct) {
+  const key = `${provider}::${model}`;
+  const item = document.querySelector(`.progress-item[data-key="${CSS.escape(key)}"]`);
+  if (!item) return;
+  const bar = item.querySelector('.bar');
+  const st = item.querySelector('.status');
+  bar.style.width = pct + '%';
+  if (status === 'running') { bar.className = 'bar'; st.textContent = '测试中...'; }
+  else if (status === 'done') { bar.className = 'bar done'; bar.style.width = '100%'; st.textContent = '✅ 完成'; }
+  else if (status === 'error') { bar.className = 'bar error'; bar.style.width = '100%'; st.textContent = '❌ 失败'; }
+}
+
+// ==================== Results ====================
+function renderResults() {
+  if (results.length === 0) return;
+  document.getElementById('resultsCard').style.display = '';
+
+  const sorted = [...results].sort((a, b) => {
+    const va = a[sortKey] ?? Infinity, vb = b[sortKey] ?? Infinity;
+    return sortAsc ? va - vb : vb - va;
+  });
+
+  const tbody = document.getElementById('resultsBody');
+  tbody.innerHTML = sorted.map(r => {
+    if (r.error) {
+      return `<tr>
+        <td>${esc(r.provider)}</td><td>${esc(r.model)}</td>
+        <td class="result-error" colspan="5">${esc(r.error)}</td>
+      </tr>`;
+    }
+    return `<tr>
+      <td>${esc(r.provider)}</td>
+      <td>${esc(r.model)}</td>
+      <td class="result-ttfb">${r.ttfb}</td>
+      <td class="result-tps">${r.tps}</td>
+      <td>${r.totalMs}</td>
+      <td>${r.tokens}</td>
+      <td style="color:var(--text2);font-size:12px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.output)}">${esc(r.output.slice(0, 80))}</td>
+    </tr>`;
+  }).join('');
+
+  // Average row
+  const valid = results.filter(r => !r.error);
+  if (valid.length > 1) {
+    const avg = {
+      ttfb: (valid.reduce((s, r) => s + r.ttfb, 0) / valid.length).toFixed(3),
+      tps: (valid.reduce((s, r) => s + r.tps, 0) / valid.length).toFixed(1),
+      totalMs: (valid.reduce((s, r) => s + r.totalMs, 0) / valid.length).toFixed(2),
+      tokens: Math.round(valid.reduce((s, r) => s + r.tokens, 0) / valid.length),
+    };
+    tbody.innerHTML += `<tr class="avg-row">
+      <td colspan="2">📊 平均值</td>
+      <td class="result-ttfb">${avg.ttfb}</td>
+      <td class="result-tps">${avg.tps}</td>
+      <td>${avg.totalMs}</td>
+      <td>${avg.tokens}</td><td></td>
+    </tr>`;
+  }
+
+  // Update sort arrows
+  document.querySelectorAll('.results-table th .sort-arrow').forEach(el => el.textContent = '');
+  const ths = document.querySelectorAll('.results-table th');
+  const keys = ['provider', 'model', 'ttfb', 'tps', 'totalMs', 'tokens'];
+  const idx = keys.indexOf(sortKey);
+  if (idx >= 0 && ths[idx]) {
+    ths[idx].querySelector('.sort-arrow').textContent = sortAsc ? '▲' : '▼';
+  }
+}
+
+function sortResults(key) {
+  if (sortKey === key) sortAsc = !sortAsc;
+  else { sortKey = key; sortAsc = true; }
+  renderResults();
+}
+
+// ==================== Export ====================
+function exportResults(format) {
+  const valid = results.filter(r => !r.error);
+  if (valid.length === 0) return;
+
+  let content, filename, mime;
+  if (format === 'json') {
+    content = JSON.stringify(valid, null, 2);
+    filename = 'tokenrace-results.json';
+    mime = 'application/json';
+  } else if (format === 'csv') {
+    const header = 'Provider,Model,TTFB(s),TPS,Total(s),Tokens,Output';
+    const rows = valid.map(r => `"${r.provider}","${r.model}",${r.ttfb},${r.tps},${r.totalMs},${r.tokens},"${r.output.replace(/"/g, '""')}"`);
+    content = [header, ...rows].join('\n');
+    filename = 'tokenrace-results.csv';
+    mime = 'text/csv';
+  } else {
+    const lines = ['# TokenRace 测试结果\n', '| 提供商 | 模型 | TTFB (s) | TPS | 总耗时 (s) | Tokens |', '|--------|------|----------|-----|------------|--------|'];
+    valid.forEach(r => lines.push(`| ${r.provider} | ${r.model} | ${r.ttfb} | ${r.tps} | ${r.totalMs} | ${r.tokens} |`));
+    content = lines.join('\n');
+    filename = 'tokenrace-results.md';
+    mime = 'text/markdown';
+  }
+
+  const blob = new Blob([content], { type: mime });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+}
+
+// ==================== Init ====================
+load();
+render();
+</script>
+</body>
+</html>
