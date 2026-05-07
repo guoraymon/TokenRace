@@ -208,6 +208,15 @@ function load() {
     const data = JSON.parse(localStorage.getItem('tokenrace_providers'));
     if (data && Array.isArray(data)) providers = data;
   } catch {}
+  // Sync new models from presets (new models default unchecked)
+  providers.forEach(p => {
+    const preset = PRESETS.find(pre => pre.name === p.name);
+    if (!preset) return;
+    const existing = new Set((p.models || []).map(m => typeof m === 'string' ? m : m.name));
+    preset.models.forEach(m => {
+      if (!existing.has(m)) p.models.push({ name: m, selected: false });
+    });
+  });
   const prompt = localStorage.getItem('tokenrace_prompt');
   if (prompt) document.getElementById('prompt').value = prompt;
   const mt = localStorage.getItem('tokenrace_maxTokens');
@@ -316,7 +325,7 @@ function toggleModel(pi, mi, checked) {
 function addPresetProviders() {
   PRESETS.forEach(pre => {
     if (!providers.find(p => p.name === pre.name)) {
-      providers.push({ ...pre, models: pre.models.map(m => ({ name: m, selected: true })), apiKey: '', proxy: '' });
+      providers.push({ ...pre, models: pre.models.map(m => ({ name: m, selected: false })), apiKey: '', proxy: '' });
     }
   });
   save(); render();
@@ -344,7 +353,7 @@ function renderPresetMenu() {
 function addSinglePreset(i) {
   const pre = PRESETS[i];
   if (!providers.find(p => p.name === pre.name)) {
-    providers.push({ ...pre, models: pre.models.map(m => ({ name: m, selected: true })), apiKey: '', proxy: '' });
+    providers.push({ ...pre, models: pre.models.map(m => ({ name: m, selected: false })), apiKey: '', proxy: '' });
     save(); render();
   }
   togglePresetMenu();

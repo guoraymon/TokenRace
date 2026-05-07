@@ -27,11 +27,14 @@ const PRESETS = [
     name: "OpenRouter",
     baseUrl: "https://openrouter.ai/api/v1",
     models: [
+      "openrouter/free",
       "tencent/hy3-preview:free",
       "openai/gpt-oss-120b:free",
       "z-ai/glm-4.5-air:free",
       "minimax/minimax-m2.5:free",
-      "google/gemma-4-31b-it:free"
+      "nvidia/nemotron-3-super-120b-a12b:free",
+      "inclusionai/ling-2.6-1t:free",
+      "poolside/laguna-m.1:free"
     ]
   }
 ];
