@@ -62,12 +62,14 @@
   .dropdown-item:last-child { border-radius: 0 0 6px 6px; }
   .dropdown-item .added { color: var(--green); font-size: 11px; }
 
-  .provider-card { position: relative; }
   .provider-header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
   .model-check { width: 14px; height: 14px; accent-color: var(--accent); cursor: pointer; flex-shrink: 0; }
   .provider-header input { flex: 1; font-weight: 600; font-size: 15px; background: transparent; border: none; color: var(--text); outline: none; }
   .provider-header input:focus { border-bottom: 1px solid var(--accent); }
-  .remove-provider { position: absolute; top: 12px; right: 12px; }
+  .collapse-btn { flex-shrink: 0; }
+  .provider-summary { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--text2); padding: 4px 0; }
+  .provider-summary .sum-name { font-weight: 600; color: var(--text); font-size: 14px; flex-shrink: 0; }
+  .provider-collapsed { padding: 10px 16px; }
 
   .models-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
   .model-tag {
@@ -189,6 +191,7 @@
 <script>
 // ==================== State ====================
 let providers = [];
+let providerCollapsed = [];
 let results = [];
 let testItems = [];
 let abortController = null;
@@ -226,18 +229,39 @@ function load() {
 }
 
 // ==================== UI Rendering ====================
+function toggleCollapse(pi) {
+  providerCollapsed[pi] = !providerCollapsed[pi];
+  render();
+}
+
 function render() {
+  // Sync collapsed array length
+  while (providerCollapsed.length < providers.length) providerCollapsed.push(true);
+  providerCollapsed.length = providers.length;
+
   const el = document.getElementById('providers');
   if (providers.length === 0) {
     el.innerHTML = '<div class="empty">还没有配置提供商，点击「添加提供商」或「预设模板」开始</div>';
     return;
   }
-  el.innerHTML = providers.map((p, pi) => `
-    <div class="card provider-card">
+  el.innerHTML = providers.map((p, pi) => {
+    if (providerCollapsed[pi]) {
+      const selectedModels = (p.models || []).filter(m => typeof m === 'string' ? true : m.selected !== false).map(m => typeof m === 'string' ? m : m.name);
+      return `<div class="card provider-card provider-collapsed">
+        <div class="provider-summary">
+          <button class="btn btn-sm collapse-btn" onclick="toggleCollapse(${pi})" title="展开">▸</button>
+          <span class="sum-name">${esc(p.name)}</span>
+          <span>${selectedModels.length > 0 ? selectedModels.map(m => esc(m)).join(', ') : '未选择模型'}</span>
+          <button class="btn btn-sm btn-danger remove-provider" style="margin-left:auto" onclick="removeProvider(${pi})">✕</button>
+        </div>
+      </div>`;
+    }
+    return `<div class="card provider-card">
       <div class="provider-header">
+        <button class="btn btn-sm collapse-btn" onclick="toggleCollapse(${pi})" title="折叠">▾</button>
         <input value="${esc(p.name)}" onchange="renameProvider(${pi}, this.value)" placeholder="提供商名称">
+        <button class="btn btn-sm btn-danger" onclick="removeProvider(${pi})">✕</button>
       </div>
-      <button class="btn btn-sm btn-danger remove-provider" onclick="removeProvider(${pi})">✕</button>
       <div class="field">
         <label>Base URL</label>
         <input type="text" value="${esc(p.baseUrl)}" onchange="updateProvider(${pi}, 'baseUrl', this.value)" placeholder="https://api.example.com/v1">
@@ -269,8 +293,8 @@ function render() {
         <input type="text" id="newModel_${pi}" placeholder="模型名称，回车添加" onkeydown="if(event.key==='Enter')addModel(${pi}, this.value)">
         <button class="btn btn-sm" onclick="addModel(${pi}, document.getElementById('newModel_${pi}').value)">添加</button>
       </div>
-    </div>
-  `).join('');
+    </div>`;
+  }).join('');
 }
 
 function esc(s) { return (s || '').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
@@ -278,11 +302,13 @@ function esc(s) { return (s || '').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 // ==================== Provider CRUD ====================
 function addProvider() {
   providers.push({ name: 'New Provider', baseUrl: '', apiKey: '', proxy: '', models: [] });
+  providerCollapsed.push(false);
   save(); render();
 }
 
 function removeProvider(i) {
   providers.splice(i, 1);
+  providerCollapsed.splice(i, 1);
   save(); render();
 }
 
@@ -326,6 +352,7 @@ function addPresetProviders() {
   PRESETS.forEach(pre => {
     if (!providers.find(p => p.name === pre.name)) {
       providers.push({ ...pre, models: pre.models.map(m => ({ name: m, selected: false })), apiKey: '', proxy: '' });
+      providerCollapsed.push(false);
     }
   });
   save(); render();
@@ -354,6 +381,7 @@ function addSinglePreset(i) {
   const pre = PRESETS[i];
   if (!providers.find(p => p.name === pre.name)) {
     providers.push({ ...pre, models: pre.models.map(m => ({ name: m, selected: false })), apiKey: '', proxy: '' });
+    providerCollapsed.push(false);
     save(); render();
   }
   togglePresetMenu();
