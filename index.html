@@ -82,18 +82,11 @@
 
   .actions { display: flex; gap: 10px; margin-bottom: 16px; }
 
-  /* Progress */
-  .progress-list { display: flex; flex-direction: column; gap: 6px; }
-  .progress-item {
-    display: flex; align-items: center; gap: 10px; padding: 8px 12px;
-    background: var(--bg); border-radius: 6px; font-size: 13px;
-  }
-  .progress-item .name { min-width: 180px; font-weight: 500; }
-  .progress-item .bar-wrap { flex: 1; height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
-  .progress-item .bar { height: 100%; background: var(--accent); border-radius: 3px; transition: width .3s; }
-  .progress-item .bar.done { background: var(--green); }
-  .progress-item .bar.error { background: var(--red); }
-  .progress-item .status { min-width: 60px; text-align: right; font-size: 12px; color: var(--text2); }
+  /* Row status */
+  .row-pending td { color: var(--text2); }
+  .row-running td { background: rgba(88,166,255,.06); }
+  .row-running .name-cell { color: var(--accent); font-weight: 600; }
+  .status-cell { font-size: 12px; text-align: center; }
 
   /* Results table */
   .results-table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -164,21 +157,16 @@
     <button class="btn btn-danger" id="btnStop" onclick="stopTest()" disabled>⏹ 停止</button>
   </div>
 
-  <!-- Progress -->
-  <div class="card" id="progressCard" style="display:none">
-    <div class="card-title">⏳ 测试进度</div>
-    <div class="progress-list" id="progressList"></div>
-  </div>
-
-  <!-- Results -->
-  <div class="card" id="resultsCard" style="display:none">
-    <div class="card-title">📊 测试结果</div>
+  <!-- Progress & Results -->
+  <div class="card" id="testCard" style="display:none">
+    <div class="card-title">📊 测试结果 <span id="testTime" style="font-weight:400;font-size:12px;color:var(--text2);margin-left:auto"></span></div>
     <div style="overflow-x:auto">
-      <table class="results-table" id="resultsTable">
+      <table class="results-table" id="testTable">
         <thead>
           <tr>
             <th onclick="sortResults('provider')">提供商 <span class="sort-arrow"></span></th>
             <th onclick="sortResults('model')">模型 <span class="sort-arrow"></span></th>
+            <th>状态</th>
             <th onclick="sortResults('ttfb')" title="Time To First Byte，首字节响应时间">TTFB (s) <span class="sort-arrow"></span></th>
             <th onclick="sortResults('tps')" title="Tokens Per Second，每秒生成的 Token 数">TPS <span class="sort-arrow"></span></th>
             <th onclick="sortResults('totalMs')">总耗时 (s) <span class="sort-arrow"></span></th>
@@ -186,10 +174,10 @@
             <th>输出预览</th>
           </tr>
         </thead>
-        <tbody id="resultsBody"></tbody>
+        <tbody id="testBody"></tbody>
       </table>
     </div>
-    <div class="export-row">
+    <div class="export-row" id="exportRow" style="display:none">
       <button class="btn btn-sm" onclick="exportResults('json')">导出 JSON</button>
       <button class="btn btn-sm" onclick="exportResults('csv')">导出 CSV</button>
       <button class="btn btn-sm" onclick="exportResults('md')">导出 Markdown</button>
@@ -202,6 +190,7 @@
 // ==================== State ====================
 let providers = [];
 let results = [];
+let testItems = [];
 let abortController = null;
 let sortKey = 'ttfb', sortAsc = true;
 
@@ -379,22 +368,23 @@ async function startTest() {
   }
 
   results = [];
+  testItems = [];
   abortController = new AbortController();
   document.getElementById('btnStart').disabled = true;
   document.getElementById('btnStop').disabled = false;
-  document.getElementById('progressCard').style.display = '';
-  document.getElementById('resultsCard').style.display = 'none';
+  document.getElementById('testCard').style.display = '';
+  document.getElementById('exportRow').style.display = 'none';
+  document.getElementById('testTime').textContent = new Date().toLocaleString('zh-CN');
 
-  // Build progress items
-  const items = [];
+  // Build test items
   validProviders.forEach(p => {
     p.models.forEach(m => {
       const name = typeof m === 'string' ? m : m.name;
       const selected = typeof m === 'string' ? true : m.selected !== false;
-      if (selected) items.push({ provider: p.name, model: name, status: 'pending' });
+      if (selected) testItems.push({ provider: p.name, model: name, status: 'pending' });
     });
   });
-  renderProgress(items);
+  renderUnifiedTable();
 
   const rounds = parseInt(document.getElementById('rounds').value) || 1;
   const prompt = document.getElementById('prompt').value;
@@ -407,7 +397,7 @@ async function startTest() {
       const selected = typeof model === 'string' ? true : model.selected !== false;
       if (!selected) continue;
       if (abortController.signal.aborted) return;
-      updateProgress(p.name, modelName, 'running', 0);
+      updateItemStatus(p.name, modelName, 'running');
       try {
         const roundResults = [];
         for (let r = 0; r < rounds; r++) {
@@ -415,16 +405,13 @@ async function startTest() {
           roundResults.push(res);
           if (abortController.signal.aborted) return;
         }
-        // Average results
         const avg = averageResults(p.name, modelName, roundResults);
         results.push(avg);
-        updateProgress(p.name, modelName, 'done', 100);
-        renderResults();
+        updateItemStatus(p.name, modelName, 'done');
       } catch (e) {
         if (e.name === 'AbortError') return;
         results.push({ provider: p.name, model: modelName, error: e.message, ttfb: Infinity, tps: 0, totalMs: 0, tokens: 0, output: '' });
-        updateProgress(p.name, modelName, 'error', 0);
-        renderResults();
+        updateItemStatus(p.name, modelName, 'error');
       }
     }
   });
@@ -433,7 +420,8 @@ async function startTest() {
 
   document.getElementById('btnStart').disabled = false;
   document.getElementById('btnStop').disabled = true;
-  renderResults();
+  document.getElementById('exportRow').style.display = '';
+  renderUnifiedTable();
 }
 
 function stopTest() {
@@ -558,56 +546,81 @@ function averageResults(provider, model, roundResults) {
   return avg;
 }
 
-// ==================== Progress ====================
-function renderProgress(items) {
-  document.getElementById('progressList').innerHTML = items.map(it => `
-    <div class="progress-item" data-key="${it.provider}::${it.model}">
-      <span class="name">${esc(it.provider)} / ${esc(it.model)}</span>
-      <div class="bar-wrap"><div class="bar" style="width:0%"></div></div>
-      <span class="status">等待中</span>
-    </div>
-  `).join('');
+// ==================== Status Update ====================
+function updateItemStatus(provider, model, status) {
+  const item = testItems.find(it => it.provider === provider && it.model === model);
+  if (item) {
+    item.status = status;
+    renderUnifiedTable();
+  }
 }
 
-function updateProgress(provider, model, status, pct) {
-  const key = `${provider}::${model}`;
-  const item = document.querySelector(`.progress-item[data-key="${CSS.escape(key)}"]`);
-  if (!item) return;
-  const bar = item.querySelector('.bar');
-  const st = item.querySelector('.status');
-  bar.style.width = pct + '%';
-  if (status === 'running') { bar.className = 'bar'; st.textContent = '测试中...'; }
-  else if (status === 'done') { bar.className = 'bar done'; bar.style.width = '100%'; st.textContent = '✅ 完成'; }
-  else if (status === 'error') { bar.className = 'bar error'; bar.style.width = '100%'; st.textContent = '❌ 失败'; }
-}
+// ==================== Unified Table ====================
+function renderUnifiedTable() {
+  if (testItems.length === 0) return;
 
-// ==================== Results ====================
-function renderResults() {
-  if (results.length === 0) return;
-  document.getElementById('resultsCard').style.display = '';
+  const tbody = document.getElementById('testBody');
 
-  const sorted = [...results].sort((a, b) => {
-    const va = a[sortKey] ?? Infinity, vb = b[sortKey] ?? Infinity;
+  // Build a map of results by provider::model
+  const resultMap = {};
+  results.forEach(r => { resultMap[r.provider + '::' + r.model] = r; });
+
+  // Sort items: done/error results follow sort order, pending/running stay in original order
+  const doneItems = testItems.filter(it => it.status === 'done' || it.status === 'error');
+  const activeItems = testItems.filter(it => it.status === 'pending' || it.status === 'running');
+
+  const sortedDone = [...doneItems].sort((a, b) => {
+    const ra = resultMap[a.provider + '::' + a.model];
+    const rb = resultMap[b.provider + '::' + b.model];
+    if (!ra || !rb) return 0;
+    const va = ra[sortKey] ?? Infinity, vb = rb[sortKey] ?? Infinity;
     return sortAsc ? va - vb : vb - va;
   });
 
-  const tbody = document.getElementById('resultsBody');
-  tbody.innerHTML = sorted.map(r => {
-    if (r.error) {
+  const allItems = [...sortedDone, ...activeItems];
+
+  tbody.innerHTML = allItems.map(it => {
+    const key = it.provider + '::' + it.model;
+    const r = resultMap[key];
+    const rowClass = it.status === 'running' ? 'row-running' : it.status === 'pending' ? 'row-pending' : '';
+
+    if (it.status === 'pending') {
+      return `<tr class="${rowClass}">
+        <td class="name-cell">${esc(it.provider)}</td>
+        <td class="name-cell">${esc(it.model)}</td>
+        <td class="status-cell">等待中</td>
+        <td>—</td><td>—</td><td>—</td><td>—</td><td></td>
+      </tr>`;
+    }
+    if (it.status === 'running') {
+      return `<tr class="${rowClass}">
+        <td class="name-cell">${esc(it.provider)}</td>
+        <td class="name-cell">${esc(it.model)}</td>
+        <td class="status-cell">测试中...</td>
+        <td>—</td><td>—</td><td>—</td><td>—</td><td></td>
+      </tr>`;
+    }
+    if (r && r.error) {
       return `<tr>
-        <td>${esc(r.provider)}</td><td>${esc(r.model)}</td>
+        <td>${esc(r.provider)}</td>
+        <td>${esc(r.model)}</td>
+        <td class="status-cell">❌</td>
         <td class="result-error" colspan="5">${esc(r.error)}</td>
       </tr>`;
     }
-    return `<tr>
-      <td>${esc(r.provider)}</td>
-      <td>${esc(r.model)}</td>
-      <td class="result-ttfb">${r.ttfb}</td>
-      <td class="result-tps">${r.tps}</td>
-      <td>${r.totalMs}</td>
-      <td>${r.tokens}</td>
-      <td style="color:var(--text2);font-size:12px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.output)}">${esc(r.output.slice(0, 80))}</td>
-    </tr>`;
+    if (r) {
+      return `<tr>
+        <td>${esc(r.provider)}</td>
+        <td>${esc(r.model)}</td>
+        <td class="status-cell">✅</td>
+        <td class="result-ttfb">${r.ttfb}</td>
+        <td class="result-tps">${r.tps}</td>
+        <td>${r.totalMs}</td>
+        <td>${r.tokens}</td>
+        <td style="color:var(--text2);font-size:12px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.output)}">${esc((r.output || '').slice(0, 80))}</td>
+      </tr>`;
+    }
+    return '';
   }).join('');
 
   // Average row
@@ -621,6 +634,7 @@ function renderResults() {
     };
     tbody.innerHTML += `<tr class="avg-row">
       <td colspan="2">📊 平均值</td>
+      <td></td>
       <td class="result-ttfb">${avg.ttfb}</td>
       <td class="result-tps">${avg.tps}</td>
       <td>${avg.totalMs}</td>
@@ -629,9 +643,9 @@ function renderResults() {
   }
 
   // Update sort arrows
-  document.querySelectorAll('.results-table th .sort-arrow').forEach(el => el.textContent = '');
-  const ths = document.querySelectorAll('.results-table th');
-  const keys = ['provider', 'model', 'ttfb', 'tps', 'totalMs', 'tokens'];
+  document.querySelectorAll('#testTable th .sort-arrow').forEach(el => el.textContent = '');
+  const ths = document.querySelectorAll('#testTable th');
+  const keys = ['provider', 'model', '', 'ttfb', 'tps', 'totalMs', 'tokens'];
   const idx = keys.indexOf(sortKey);
   if (idx >= 0 && ths[idx]) {
     ths[idx].querySelector('.sort-arrow').textContent = sortAsc ? '▲' : '▼';
@@ -641,7 +655,7 @@ function renderResults() {
 function sortResults(key) {
   if (sortKey === key) sortAsc = !sortAsc;
   else { sortKey = key; sortAsc = true; }
-  renderResults();
+  renderUnifiedTable();
 }
 
 // ==================== Export ====================
